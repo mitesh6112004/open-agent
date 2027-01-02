@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAgent } from './agent/agent.js';
 import { HISTORY_WINDOW, PROMPT_MESSAGE_LIMIT, buildSummaryAgent } from './agent/summaryAgent.js';
 import { buildTitleAgent } from './agent/titleAgent.js';
+import type { MemoryDAO } from './DAO/memory.dao.js';
+import type { UserDAO } from './DAO/user.dao.js';
 import { ChatController } from './controller/chat.controller.js';
 import { errorMiddleware } from './middleware/error.middleware.js';
 import { createChatRouter } from './routes/chat.routes.js';
@@ -63,12 +65,23 @@ function setup(options: { existingMessages: number; summary?: string; summaryRep
     options.summaryReply instanceof Error
       ? buildSummaryAgent(new ScriptedModel([]))
       : buildSummaryAgent(summaryModel);
+  const mockMemories = {
+    getSettings: vi.fn(async () => ({ memoryEnabled: false })),
+    listMemories: vi.fn(async () => []),
+  } as unknown as MemoryDAO;
+  const mockUsers = {
+    findInstructions: vi.fn(async () => null),
+  } as unknown as UserDAO;
   const controller = new ChatController(
     () => buildAgent(mainModel),
     () => buildTitleAgent(new ScriptedModel([])),
     () => summaryAgent,
     chats as never,
     messages as never,
+    mockMemories,
+    undefined,
+    undefined,
+    mockUsers,
   );
   const app = express();
   app.use(express.json());
@@ -207,6 +220,13 @@ describe('chat replies with summaries', () => {
       chats as never,
       messages as never,
       1,
+      undefined,
+      undefined,
+      { findInstructions: vi.fn(async () => null) } as unknown as UserDAO,
+      {
+        getSettings: vi.fn(async () => ({ memoryEnabled: false })),
+        listMemories: vi.fn(async () => []),
+      } as unknown as MemoryDAO,
     );
     const app = express();
     app.use(express.json());
@@ -246,6 +266,13 @@ describe('chat replies with summaries', () => {
       () => summaryAgent,
       chats as never,
       messages as never,
+      {
+        getSettings: vi.fn(async () => ({ memoryEnabled: false })),
+        listMemories: vi.fn(async () => []),
+      } as unknown as MemoryDAO,
+      undefined,
+      undefined,
+      { findInstructions: vi.fn(async () => null) } as unknown as UserDAO,
     );
     const app = express();
     app.use(express.json({ limit: '100kb' }));
@@ -303,6 +330,13 @@ describe('chat replies with summaries', () => {
       () => buildSummaryAgent(new ScriptedModel([])),
       chats as never,
       messages as never,
+      {
+        getSettings: vi.fn(async () => ({ memoryEnabled: false })),
+        listMemories: vi.fn(async () => []),
+      } as unknown as MemoryDAO,
+      undefined,
+      undefined,
+      { findInstructions: vi.fn(async () => null) } as unknown as UserDAO,
     );
     const app = express();
     app.use(express.json());

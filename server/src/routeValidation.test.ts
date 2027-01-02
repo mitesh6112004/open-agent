@@ -1,3 +1,5 @@
+import type { UsageController } from './controller/usage.controller.js';
+import { createUsageRouter } from './routes/usage.routes.js';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import type { RequestHandler } from 'express';
@@ -53,9 +55,11 @@ function chatApp() {
     rename: spyHandler(),
     pin: spyHandler(),
     updateTools: spyHandler(),
+    archive: spyHandler(),
     updateStyle: spyHandler(),
     listMessages: spyHandler(),
     translateMessage: spyHandler(),
+    rateMessage: spyHandler(),
     get: spyHandler(),
     search: spyHandler(),
   };
@@ -63,6 +67,19 @@ function chatApp() {
   app.use(express.json());
   app.use('/api/conversation', createChatRouter(controller as unknown as ChatController));
   app.use(errorMiddleware);
+  return { app, controller };
+}
+
+function usageApp() {
+  const controller = {
+    today: spyHandler(),
+    history: spyHandler(),
+  };
+
+  const app = express();
+  app.use('/api/usage', createUsageRouter(controller as unknown as UsageController));
+  app.use(errorMiddleware);
+
   return { app, controller };
 }
 
@@ -136,7 +153,10 @@ describe('custom instructions route validation', () => {
     ['style is an object', { about: '', style: { tone: 'short' } }],
   ])('rejects when %s before the controller runs', async (_case, body) => {
     const { app, controller } = authApp();
-    const response = await request(app).put('/api/auth/me/instructions').set('Authorization', bearer).send(body);
+    const response = await request(app)
+      .put('/api/auth/me/instructions')
+      .set('Authorization', bearer)
+      .send(body);
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
@@ -177,6 +197,11 @@ describe('chat route validation', () => {
     ['conversationId is invalid', { content: 'hello', conversationId: 'not-an-id' }],
     ['conversationId is an array', { content: 'hello', conversationId: [OBJECT_ID] }],
     ['conversationId is null', { content: 'hello', conversationId: null }],
+    ['attachment has a non-text filename', { content: 'hello', attachment: { name: 'photo.png', text: 'data' } }],
+    ['attachment contains an unexpected field', {
+      content: 'hello',
+      attachment: { name: 'notes.txt', text: 'data', path: 'C:\\notes.txt' },
+    }],
   ])('sending a message rejects when %s before the controller runs', async (_label, body) => {
     const { app, controller } = chatApp();
 
@@ -297,11 +322,18 @@ describe('chat route validation', () => {
     await request(app)
       .post('/api/conversation')
       .set('Authorization', bearer)
-      .send({ content: '  hello  ', userId: 'someone-else' })
+      .send({
+        content: '  hello  ',
+        userId: 'someone-else',
+        attachment: { name: 'notes.txt', text: 'data' },
+      })
       .expect(200);
 
     expect(controller.rename.received).toEqual([{ conversationId: OBJECT_ID, title: 'New name' }]);
-    expect(controller.sendMessage.received).toEqual([{ content: 'hello' }]);
+    expect(controller.sendMessage.received).toEqual([{
+      content: 'hello',
+      attachment: { name: 'notes.txt', text: 'data' },
+    }]);
   });
 
   it('requires authentication before any validation or controller work', async () => {
@@ -324,6 +356,58 @@ describe('chat route validation', () => {
       .expect(200);
 
     expect(controller.list.received).toEqual([{}]);
+  });
+});
+
+describe('usage route validation', () => {
+  it('requires authentication before controller work', async () => {
+    const { app, controller } = usageApp();
+
+    const response = await request(app).get('/api/usage?days=invalid');
+
+    expect(response.status).toBe(401);
+    expect(controller.history.received).toHaveLength(0);
+  });
+
+  it.each(['14', '0', '365', 'abc'])('rejects the unsupported days value %s', async (days) => {
+    const { app, controller } = usageApp();
+
+    const response = await request(app).get(`/api/usage?days=${days}`).set('Authorization', bearer);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(controller.history.received).toHaveLength(0);
+  });
+
+  it('rejects an invalid timezone', async () => {
+    const { app, controller } = usageApp();
+
+    const response = await request(app)
+      .get('/api/usage?timezone=Invalid%2FTimezone')
+      .set('Authorization', bearer);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(controller.history.received).toHaveLength(0);
+  });
+
+  it('passes validated days and timezone to the controller', async () => {
+    const { app, controller } = usageApp();
+
+    await request(app)
+      .get('/api/usage?days=30&timezone=Asia%2FKolkata')
+      .set('Authorization', bearer)
+      .expect(200);
+
+    expect(controller.history.received).toEqual([{ days: '30', timezone: 'Asia/Kolkata' }]);
+  });
+
+  it('accepts the default query when no parameters are provided', async () => {
+    const { app, controller } = usageApp();
+
+    await request(app).get('/api/usage').set('Authorization', bearer).expect(200);
+
+    expect(controller.history.received).toEqual([{}]);
   });
 });
 

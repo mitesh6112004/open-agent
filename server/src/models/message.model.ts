@@ -18,6 +18,8 @@ export interface ToolStep {
   name: string;
   input: string;
 }
+/** A user's feedback on an assistant answer; null means not rated. */
+export type MessageRating = 'up' | 'down' | null;
 
 interface MessageFields {
   chatId: Types.ObjectId;
@@ -34,6 +36,8 @@ interface MessageFields {
   webSearch?: boolean;
   memoryUpdated: boolean;
   memoryProposalHash?: string;
+  rating: MessageRating;
+  ratingReason?: string;
 }
 
 const tokenUsageSchema = new Schema<TokenUsage>(
@@ -76,6 +80,8 @@ const messageSchema = new Schema<MessageFields>(
     webSearch: { type: Boolean, required: false },
     memoryUpdated: { type: Boolean, default: false },
     memoryProposalHash: { type: String, select: false },
+    rating: { type: String, enum: ['up', 'down', null], default: null },
+    ratingReason: { type: String, maxlength: 500 },
   },
   {
     timestamps: true,
@@ -93,6 +99,7 @@ const messageSchema = new Schema<MessageFields>(
 messageSchema.index({ userId: 1, content: 'text' });
 messageSchema.index({ chatId: 1, createdAt: 1, _id: 1 });
 messageSchema.index({ chatId: 1, userId: 1, createdAt: 1, _id: 1 });
+messageSchema.index({ userId: 1, createdAt: 1 });
 
 /** Mongoose model for persisted chat messages. */
 export const MessageModel = model('Message', messageSchema);
